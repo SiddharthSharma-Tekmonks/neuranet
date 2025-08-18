@@ -1,61 +1,57 @@
-import sys, json, zlib, whisper, base64, os, tempfile
+import sys, json, base64, tempfile, os, whisper, traceback
 
-# Try to load the Whisper model safely
-try:
-    model = whisper.load_model("medium")
-except Exception as e:
-    print(json.dumps({"result": False, "reason": f"Failed to load Whisper model: {str(e)}"}))
-    sys.exit(1)
+# Load Whisper model once at startup
+model = whisper.load_model("small")
 
-def transcribe_audio(data):
+print(json.dumps({"ready": True}))
+sys.stdout.flush()
+while True:
     try:
-        audio_b64 = data.get("audiofile")
-        if not audio_b64:
-            return {"result": False, "reason": "Missing audiofile"}
+        line = sys.stdin.readline()
+        if not line:
+            break
 
-        # Decode Base64 audio
+        data = json.loads(line.strip())
+
+        audio_b64 = data.get("audiofile")
+
+        if not audio_b64:
+            print(json.dumps({"result": False, "reason": "Missing audiofile"}))
+            sys.stdout.flush()
+            continue
+
+        # Decode audio
         try:
             audio_bytes = base64.b64decode(audio_b64)
+            temp_path = os.path.join(tempfile.gettempdir(), "upload.webm")
+            with open(temp_path, "wb") as f:
+                f.write(audio_bytes)
         except Exception as e:
-            return {"result": False, "reason": f"Base64 decode error: {str(e)}"}
+            traceback.print_exc(file=sys.stderr)
+            print(json.dumps({"result": False, "reason": "Invalid audiofile"}))
+            sys.stdout.flush()
+            continue
 
-        # Save to a temporary file
-        temp_path = os.path.join(tempfile.gettempdir(), "upload.webm")
-        with open(temp_path, "wb") as f:
-            f.write(audio_bytes)
+        # Transcribe
+        try:
+            result = model.transcribe(temp_path)
 
-        # Transcribe with Whisper
-        result = model.transcribe(temp_path, task="transcribe")
-        os.remove(temp_path)
+        except Exception as e:
+            traceback.print_exc(file=sys.stderr)
+            print(json.dumps({"result": False, "reason": str(e)}))
+            sys.stdout.flush()
+            continue
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
 
-        return {
+        print(json.dumps({
             "result": True,
             "language": result.get("language", "unknown"),
             "text": result.get("text", "")
-        }
+        }))
+        sys.stdout.flush()
+
     except Exception as e:
-        return {"result": False, "reason": str(e)}
-
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print(json.dumps({"result": False, "reason": "Missing input JSON file"}))
-        sys.exit(1)
-
-    input_file = sys.argv[1]
-
-    # Read JSON from the provided file
-    try:
-        with open(input_file, "rb") as f:
-            raw_body = f.read()
-
-        try:
-            data = json.loads(raw_body.decode("utf-8"))
-        except UnicodeDecodeError:
-            decompressed = zlib.decompress(raw_body, 16 + zlib.MAX_WBITS)
-            data = json.loads(decompressed.decode("utf-8"))
-    except Exception as e:
-        print(json.dumps({"result": False, "reason": f"Invalid request format: {str(e)}"}))
-        sys.exit(1)
-
-    result = transcribe_audio(data)
-    print(json.dumps(result))
+        print(json.dumps({"result": False, "reason": str(e)}))
+        sys.stdout.flush()

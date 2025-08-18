@@ -9,20 +9,22 @@
  */
 
 import katex from "./3p/katex-0.16.min.mjs";
-import {util} from "/framework/js/util.mjs";
-import {marked} from "./3p/marked.esm.min.js";
-import {router} from "/framework/js/router.mjs";
-import {apimanager as apiman} from "/framework/js/apimanager.mjs";
-import {monkshu_component} from "/framework/js/monkshu_component.mjs";
-import {session} from "/framework/js/session.mjs";
+import { util } from "/framework/js/util.mjs";
+import { marked } from "./3p/marked.esm.min.js";
+import { router } from "/framework/js/router.mjs";
+import { apimanager as apiman } from "/framework/js/apimanager.mjs";
+import { monkshu_component } from "/framework/js/monkshu_component.mjs";
+import { session } from "/framework/js/session.mjs";
 
-const COMPONENT_PATH = util.getModulePathFromURL(import.meta.url), DEFAULT_MAX_ATTACH_SIZE = 4194304, 
+const COMPONENT_PATH = util.getModulePathFromURL(import.meta.url), DEFAULT_MAX_ATTACH_SIZE = 4194304,
     DEFAULT_MAX_ATTACH_SIZE_ERROR = "File size is larger than allowed size";
 let MUSTACHE;
 
 async function elementConnected(host) {
     const ATTACHMENT_ALLOWED = host.getAttribute("attach")?.toLowerCase() == "true";
-	chat_box.setDataByHost(host, {COMPONENT_PATH, ATTACHMENT_ALLOWED: ATTACHMENT_ALLOWED?"true":undefined});
+    const MIC_ALLOWED = host.getAttribute("mic")?.toLowerCase() == "true";
+    if (ATTACHMENT_ALLOWED) chat_box.setDataByHost(host, { COMPONENT_PATH, ATTACHMENT_ALLOWED: "true" });
+    if (MIC_ALLOWED) chat_box.setDataByHost(host, { COMPONENT_PATH, MIC_ALLOWED: "true" });
     const memory = chat_box.getMemoryByHost(host); memory.FILES_ATTACHED = [];
     MUSTACHE = await router.getMustache();
 }
@@ -42,13 +44,13 @@ async function send(containedElement) {
     disMessage.classList.add("disabled"), checkBox.setAttribute("disabled", true); buttonSendImg.src = `${COMPONENT_PATH}/img/spinner.svg`; userMessageArea.readOnly = true;
     const oldInsertion = _insertAIResponse(shadowRoot, userMessageArea, userPrompt, undefined, undefined, false);
     const onRequest = host.getAttribute("onrequest"), api_chat = host.getAttribute("chatapi");
-    const requestProcessor = util.createAsyncFunction(`return await ${onRequest};`), 
-        request = await requestProcessor({chatbox: this, prompt: userPrompt, files: _getMemory(containedElement).FILES_ATTACHED});
+    const requestProcessor = util.createAsyncFunction(`return await ${onRequest};`),
+        request = await requestProcessor({ chatbox: this, prompt: userPrompt, files: _getMemory(containedElement).FILES_ATTACHED });
     const result = await apiman.rest(`${api_chat}`, "POST", request, true);
 
-    const onResult = host.getAttribute("onresult"), resultProcessor = util.createAsyncFunction(`return await ${onResult};`), 
-        processedResult = await resultProcessor({chatbox: this, result});
-    _insertAIResponse(shadowRoot, userMessageArea, userPrompt, processedResult[processedResult.ok?"response":"error"], oldInsertion, true);
+    const onResult = host.getAttribute("onresult"), resultProcessor = util.createAsyncFunction(`return await ${onResult};`),
+        processedResult = await resultProcessor({ chatbox: this, result });
+    _insertAIResponse(shadowRoot, userMessageArea, userPrompt, processedResult[processedResult.ok ? "response" : "error"], oldInsertion, true);
 
     if (!processedResult.ok) {  // sending more messages is now disabled as this chat is dead due to error
         buttonSendImg.onclick = ''; buttonSendImg.src = `${COMPONENT_PATH}/img/senddisabled.svg`;
@@ -56,7 +58,7 @@ async function send(containedElement) {
         buttonSendImg.src = `${COMPONENT_PATH}/img/send.svg`;
         disMessage.classList.remove("disabled"), checkBox.removeAttribute("disabled");
         userMessageArea.readOnly = false;
-    }   
+    }
 }
 
 async function startVoiceInput(containedElement) {
@@ -71,7 +73,7 @@ async function startVoiceInput(containedElement) {
     const sttAPI = `${APP_CONSTANTS.API_PATH}/voiceTools`;
     console.log("STT: API endpoint →", sttAPI);
 
-    let mediaRecorder, audioChunks = [], stream;
+    let mediaRecorder, audioChunks = [], stream, clickTimer, recordingTimer, holdMode = false;
 
     const showSpinner = () => {
         textarea.readOnly = true;
@@ -83,22 +85,23 @@ async function startVoiceInput(containedElement) {
     const restoreMic = () => {
         textarea.readOnly = false;
         disMessage.classList.remove("disabled");
-        micButton.src = micButton.dataset.originalSrc;
+        micButton.src = `${COMPONENT_PATH}/img/mic.svg`;
         micButton.classList.remove("rotating");
     };
 
     const handleRecordingStop = async () => {
         console.log("STT: Recording stopped, preparing request...");
-        showSpinner(); 
+        clearTimeout(recordingTimer);
+        showSpinner();
         const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
         const audioBase64 = await _blobToBase64(audioBlob);
-        stream.getTracks().forEach(t => t.stop()); 
+        stream.getTracks().forEach(t => t.stop());
 
-        const request = { 
-            service: "stt", 
-            id: session.get(APP_CONSTANTS.USERID), 
-            org: session.get(APP_CONSTANTS.USERORG), 
-            audiofile: audioBase64 
+        const request = {
+            service: "stt",
+            id: session.get(APP_CONSTANTS.USERID),
+            org: session.get(APP_CONSTANTS.USERORG),
+            audiofile: audioBase64
         };
 
         try {
@@ -111,69 +114,112 @@ async function startVoiceInput(containedElement) {
                 textarea.focus();
                 console.log("STT: Transcription →", transcript);
             } else {
-                console.error("STT: API returned no valid transcription");
-                alert("Voice recognition failed: " + (result?.reason || "Unknown error"));
+                console.error("STT: API returned no valid transcription " + (result?.reason || "Unknown error"));
             }
         } catch (err) {
             console.error("STT API Error:", err);
-            alert("STT service unavailable");
         } finally {
-            restoreMic(); 
+            restoreMic();
         }
     };
 
-    micButton.onmousedown = async () => {
+    const startRecording = async () => {
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             mediaRecorder = new MediaRecorder(stream);
             audioChunks = [];
-
+            micButton.src = `${COMPONENT_PATH}/img/mic_listening.svg`;
             mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
             mediaRecorder.onstop = handleRecordingStop;
 
             mediaRecorder.start();
-            console.log("STT: Recording started (hold mic to record)...");
+            console.log(`STT: Recording started (${holdMode ? "hold" : "click"} mode)...`);
+
+            if (!holdMode) {
+                // Auto-stop after 10 seconds for click mode
+                recordingTimer = setTimeout(() => {
+                    if (mediaRecorder && mediaRecorder.state === "recording") {
+                        console.log("STT: Auto-stopping after 10 seconds.");
+                        mediaRecorder.stop();
+                    }
+                }, 10000);
+            }
         } catch (err) {
             console.error("Voice input error:", err);
             alert("Microphone access failed");
         }
     };
 
+    micButton.onmousedown = () => {
+        holdMode = true;
+        clearTimeout(clickTimer);
+        startRecording();
+    };
+
     micButton.onmouseup = micButton.ontouchend = () => {
-        if (mediaRecorder && mediaRecorder.state === "recording") {
+        if (holdMode && mediaRecorder && mediaRecorder.state === "recording") {
             mediaRecorder.stop();
-            console.log("STT: Recording stopped by user.");
+            console.log("STT: Recording stopped by user (hold mode).");
         }
+    };
+
+    micButton.onclick = () => {
+        if (!holdMode) {
+            startRecording();
+        }
+        // Reset hold mode after click to allow next click or hold
+        holdMode = false;
     };
 }
 
+
 async function playTTS(containedElement) {
     console.log("TTS: Triggered");
+    const shadowRoot = chat_box.getShadowRootByContainedElement(containedElement);
+    const aiResponseEl = containedElement.closest("span#aicontentholder")?.querySelector("span#airesponse");
+    const speakerButton = shadowRoot.querySelector("img#speaker_tts");
+
+    if (!aiResponseEl) {
+        console.error("TTS: AI response element not found");
+        return;
+    }
+
+    const text = aiResponseEl.innerText.trim();
+    if (!text) {
+        console.warn("TTS: No text available to synthesize");
+        return;
+    }
+
+    const host = chat_box.getHostElement(containedElement);
+    const ttsAPI = `${APP_CONSTANTS.API_PATH}/voiceTools`;
+    console.log("TTS: API endpoint →", ttsAPI);
+
+    const showSpinner = () => {
+        if (!speakerButton) return;
+        speakerButton.dataset.originalSrc = speakerButton.src;
+        speakerButton.src = `${COMPONENT_PATH}/img/spinner.svg`;
+        speakerButton.classList.add("rotating");
+    };
+
+    const restoreSpeaker = () => {
+        if (!speakerButton) return;
+        speakerButton.src = `${COMPONENT_PATH}/img/speaker.svg`;
+        speakerButton.classList.remove("rotating");
+    };
+
     try {
-        const shadowRoot = chat_box.getShadowRootByContainedElement(containedElement);
-        const aiResponseEl = containedElement.closest("span#aicontentholder")?.querySelector("span#airesponse");
+        showSpinner();
 
-        if (!aiResponseEl) {
-            console.error("TTS: AI response element not found");
-            return;
-        }
-
-        const text = aiResponseEl.innerText.trim();
-        if (!text) {
-            console.warn("TTS: No text available to synthesize");
-            return;
-        }
-
-        const host = chat_box.getHostElement(containedElement);
-        const ttsAPI =  `${APP_CONSTANTS.API_PATH}/voiceTools`;
-        console.log("TTS: API endpoint →", ttsAPI);
-
-        const result = await apiman.rest(ttsAPI, "POST", { service: "tts",id: session.get(APP_CONSTANTS.USERID), org: session.get(APP_CONSTANTS.USERORG), text }, true);
+        const result = await apiman.rest(ttsAPI, "POST", {
+            service: "tts",
+            id: session.get(APP_CONSTANTS.USERID),
+            org: session.get(APP_CONSTANTS.USERORG),
+            text
+        }, true);
         console.log("TTS: API raw response →", result);
 
         if (!result?.result) {
             console.error("TTS: API returned failure", result);
-            alert("TTS playback failed: " + (result?.reason || "Unknown error"));
             return;
         }
 
@@ -194,15 +240,16 @@ async function playTTS(containedElement) {
         if (audioBase64) {
             const audioSrc = `data:audio/mp3;base64,${audioBase64}`;
             const audio = new Audio(audioSrc);
-            audio.play().catch(err => console.error("TTS: Playback error", err));
-            console.log("TTS: Playing audio...");
+            audio.play()
+                .then(() => console.log("TTS: Playing audio..."))
+                .catch(err => console.error("TTS: Playback error", err));
         } else {
             console.error("TTS: No audiofile found in API response");
-            alert("TTS playback failed: Missing audio data");
         }
     } catch (err) {
         console.error("TTS Error:", err);
-        alert("TTS service unavailable");
+    } finally {
+        restoreSpeaker(); // Restore button after request finishes
     }
 }
 
@@ -249,8 +296,8 @@ async function detach(containedElement, fileid) {
 
 function getCollapsibleSection(hostid, title, content) {
     const shadowRoot = chat_box.getShadowRootByHostId(hostid);
-    const insertionTemplate = shadowRoot.querySelector("template#collapsible_content_template").innerHTML;   
-    const rendered = MUSTACHE.render(insertionTemplate, {title, content});
+    const insertionTemplate = shadowRoot.querySelector("template#collapsible_content_template").innerHTML;
+    const rendered = MUSTACHE.render(insertionTemplate, { title, content });
     return rendered;
 }
 

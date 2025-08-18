@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" class="ionicon" viewBox="0 0 512 512">
+  <title>Listening Mic (Animated)</title>
+  <defs>
+    <style>
+      
+      .ripple { fill: none; stroke: #44afd8; stroke-width: 45; stroke-opacity: 0.30; }
+    </style>
+  </defs>
+
+  <!-- Ripple waves to indicate listening (centered around the mic head) -->
+  <g>
+      <circle class="ripple" cx="256" cy="256" r="60">
+      <animate attributeName="r" from="60" to="140" dur="1.8s" repeatCount="indefinite" />
+      <animate attributeName="stroke-opacity" values="0.30;0" dur="1.8s" repeatCount="indefinite" />
+    </circle>
+    <circle class="ripple" cx="256" cy="256" r="60">
+      <animate attributeName="r" from="140" to="220" dur="1.8s" repeatCount="indefinite" />
+      <animate attributeName="stroke-opacity" values="0.30;0" dur="1.8s" repeatCount="indefinite" />
+    </circle>
+<!--
+    <circle class="ripple" cx="256" cy="256" r="60">
+      <animate attributeName="r" from="200" to="270" dur="1.8s" repeatCount="indefinite" />
+      <animate attributeName="stroke-opacity" values="0.50;0" dur="1.8s" repeatCount="indefinite" />
+    </circle>
+-->
+  </g>
+
+  <!-- Mic base and stand -->
+  <path class="pulse" fill="none" stroke="#44afd8" stroke-linecap="round" stroke-linejoin="round" stroke-width="32"
+        d="M192 448h128M384 208v32c0 70.4-57.6 128-128 128h0c-70.4 0-128-57.6-128-128v-32M256 368v80"/>
+        
+  <!-- Mic capsule -->
+  <path class="pulse" d="M256 64a63.68 63.68 0 00-64 64v111c0 35.2 29 65 64 65s64-29 64-65V128c0-36-28-64-64-64z"
+        fill="none" stroke="#44afd8" stroke-linecap="round" stroke-linejoin="round" stroke-width="32"/>
+</svg>

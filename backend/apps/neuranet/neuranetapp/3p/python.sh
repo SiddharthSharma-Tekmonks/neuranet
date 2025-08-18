@@ -1,3 +1,5 @@
+#!/usr/bin/env bash
+
 # This script will init a Python environment with packages needed
 # to run most of LLM generated Python code (aka code interpreter tool)
 #
@@ -5,7 +7,6 @@
 # it and run the given Python code or commands within it.
 # (C) 2024 TekMonks. All rights reserved.
 
-#!/usr/bin/env bash
 SOURCE="${BASH_SOURCE[0]}"
 while [ -h "$SOURCE" ]; do # resolve $SOURCE until the file is no longer a symlink
   DIR="$( cd -P "$( dirname "$SOURCE" )" && pwd )"
@@ -18,6 +19,7 @@ PYTHON3=$( which python3 )
 function init_python_env() {
   $PYTHON3 -m venv "$SCRIPT_DIR/neuranetpy"
   source "$SCRIPT_DIR/neuranetpy/bin/activate"
+  pip install --upgrade pip
   pip install torch
   pip install opencv-python
   pip install scipy
@@ -366,7 +368,9 @@ function init_python_env() {
   pip install tempfile
   pip install langdetect
   pip install openai-whisper
-  pip install "numpy<2" 
+  pip install "numpy<2"
+  pip install openai
+  pip install transformers
 }
 
 if [ -d "$SCRIPT_DIR/neuranetpy" ]; then
