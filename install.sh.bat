@@ -17,3 +17,5 @@ npm install yaml
 npm install wordcut
 npm install nodemailer
 npm install nodemailer-mailgun-transport
+sudo apt update && sudo apt install -y ffmpeg
+./backend/apps/neuranet/neuranetapp/3p/python.sh
